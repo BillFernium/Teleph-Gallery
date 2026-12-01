@@ -16,8 +16,18 @@
   },
   {
    "id": "ywx7q1u",
-   "name": "Hentai",
+   "name": "Hetero",
    "adult": true
+  },
+  {
+   "id": "05elbuc",
+   "name": "Gay",
+   "adult": false
+  },
+  {
+   "id": "dg8lqjm",
+   "name": "Futanari",
+   "adult": false
   }
  ],
  "series": [
