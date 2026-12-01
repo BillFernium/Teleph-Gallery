@@ -12,17 +12,20 @@ body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 Georgia,serif}
 .w{max-width:860px;margin:auto;padding:14px}
 button,input,textarea,select{font:inherit;color:inherit}
 button{background:var(--btn);border:0;border-radius:8px;padding:8px 12px;cursor:pointer}
-button.p{background:var(--ac);color:#10202a;font-weight:600}
+button.on,button.p{background:var(--ac);color:#10202a;font-weight:600}
 input,textarea,select{background:var(--bar);border:1px solid var(--btn);border-radius:8px;padding:8px 10px;width:100%;margin:3px 0}
 textarea{min-height:110px;font:13px monospace}
 label{color:var(--mu);font-size:13px;display:block;margin-top:8px}
-.row{display:flex;gap:8px;align-items:center}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row input[type=checkbox]{width:auto}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .bar{position:sticky;top:0;background:var(--bg);padding:10px 0;display:flex;gap:10px;align-items:center;z-index:5}
-details{background:var(--bar);border-radius:8px;margin:8px 0;padding:10px}
-summary{cursor:pointer;font-weight:600}
+.it{background:var(--bar);border-radius:8px;margin:8px 0;padding:10px}
+.it .hd{display:flex;gap:10px;align-items:center}
+.it .hd b{flex:1}
+.tag{color:var(--mu);font-size:13px}
 .ch{border-left:3px solid var(--ac);padding-left:10px;margin:12px 0}
-h2{margin:22px 0 6px}
+h2{margin:18px 0 6px}
 #st{color:var(--mu);flex:1}
 </style>
 </head>
@@ -40,18 +43,31 @@ h2{margin:22px 0 6px}
 
 <div id="main" hidden>
  <div class="bar"><button class="p" onclick="guardar()">Guardar cambios</button><span id="st">Listo</span><button onclick="salir()">Desconectar</button></div>
+ <div class="tabs" id="tabs"></div>
 
- <h2>General</h2>
- <label>Título de la app</label><input id="ti" oninput="D.settings.title=this.value;m()">
- <label class="row"><input type="checkbox" id="ad" onchange="D.settings.adultEnabled=this.checked;m()"> Mostrar la sección +18</label>
+ <div id="p-ser">
+  <h2>Series</h2>
+  <div class="tabs" id="sf"></div>
+  <input id="sq" placeholder="Buscar por título…" oninput="P.q(this.value)">
+  <div id="sl"></div>
+ </div>
 
- <h2>Categorías</h2>
- <div id="cats"></div>
- <button onclick="addCat()">+ Nueva categoría</button>
+ <div id="p-new" hidden>
+  <h2>Crear nuevo post</h2>
+  <div id="nf"></div>
+ </div>
 
- <h2>Series</h2>
- <div id="ser"></div>
- <button onclick="addSer()">+ Nueva serie</button>
+ <div id="p-cat" hidden>
+  <h2>Categorías</h2>
+  <div id="cats"></div>
+  <p><button onclick="P.addCat()">+ Nueva categoría</button></p>
+ </div>
+
+ <div id="p-gen" hidden>
+  <h2>General</h2>
+  <label>Título de la app</label><input id="ti" oninput="P.title(this.value)">
+  <label class="row"><input type="checkbox" id="ad" onchange="P.adult(this.checked)"> Mostrar la sección +18</label>
+ </div>
 </div>
 
 </div>
@@ -59,8 +75,12 @@ h2{margin:22px 0 6px}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Math.random().toString(36).slice(2, 9);
-let C = JSON.parse(localStorage.getItem('cfg') || 'null'), D, sha, dirty = false, open = -1;
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+let C = JSON.parse(localStorage.getItem('cfg') || 'null'), D, sha, dirty = false;
+let tab = 'ser', fcat = '', fq = '', openId = '', N = null;
+const P = {};   // todas las acciones del panel viven aquí
 
+/* ---------- GitHub ---------- */
 const api = (method, body) => fetch(`https://api.github.com/repos/${C.u}/${C.r}/contents/data.json` + (method === 'GET' ? `?ref=${C.b}&t=${Date.now()}` : ''), {
   method, headers: { Authorization: 'Bearer ' + C.t, Accept: 'application/vnd.github+json' }, body: body && JSON.stringify(body)
 }).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(r.status + ': ' + (j.message || 'error')); return j; });
@@ -70,11 +90,11 @@ window.onbeforeunload = e => dirty ? (e.preventDefault(), '') : undefined;
 
 function conectar() {
   C = { u: $('u').value.trim(), r: $('r').value.trim(), b: $('b').value.trim() || 'main', t: $('t').value.trim() };
-  iniciar(true);
+  iniciar();
 }
 function salir() { localStorage.removeItem('cfg'); location.reload(); }
 
-async function iniciar(nuevo) {
+async function iniciar() {
   if (!C) { $('login').hidden = false; return; }
   try {
     const j = await api('GET');
@@ -82,74 +102,128 @@ async function iniciar(nuevo) {
     D = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\n/g, '')), c => c.charCodeAt(0))));
     localStorage.setItem('cfg', JSON.stringify(C));
     $('login').hidden = true; $('main').hidden = false; R();
-  } catch (e) {
-    $('login').hidden = false; $('le').textContent = 'Error ' + e.message;
-  }
+  } catch (e) { $('login').hidden = false; $('le').textContent = 'Error ' + e.message; }
 }
 
-async function guardar() {
+async function guardar(msg) {
   $('st').textContent = 'Guardando…';
   try {
-    const j = await api('PUT', {
-      message: 'Actualizar biblioteca', branch: C.b, sha,
-      content: btoa(unescape(encodeURIComponent(JSON.stringify(D, null, 1))))
-    });
+    const j = await api('PUT', { message: 'Actualizar biblioteca', branch: C.b, sha, content: btoa(unescape(encodeURIComponent(JSON.stringify(D, null, 1)))) });
     sha = j.content.sha; dirty = false;
-    $('st').textContent = 'Guardado. La web se actualiza en 1-2 minutos.';
+    $('st').textContent = (msg ? msg + ' ' : '') + 'Guardado. La web se actualiza en 1-2 minutos.';
   } catch (e) { $('st').textContent = 'Error al guardar: ' + e.message; }
 }
 
+/* ---------- Ayudas ---------- */
+const getS = k => k === 'new' ? N : D.series.find(s => s.id === k);
+const catLabel = id => { const c = D.categories.find(c => c.id === id); return c ? c.name + (c.adult ? ' (+18)' : '') : 'Sin categoría'; };
+const newPost = () => ({ id: uid(), title: '', cover: '', desc: '', category: (D.categories[0] || {}).id || '', chapters: [] });
+function touch(s, k) { if (k !== 'new') { s.updated = Date.now(); m(); } }
+const rr = k => k === 'new' ? rN() : rL();
+
+/* ---------- Dibujo ---------- */
 function R() {
+  $('tabs').innerHTML = [['ser', 'Series'], ['new', 'Crear nuevo post'], ['cat', 'Categorías'], ['gen', 'General']]
+    .map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="P.tab('${k}')">${l}</button>`).join('');
+  ['ser', 'new', 'cat', 'gen'].forEach(k => $('p-' + k).hidden = tab !== k);
   $('ti').value = D.settings.title; $('ad').checked = !!D.settings.adultEnabled;
-  $('cats').innerHTML = D.categories.map((c, i) => `<div class="row">
-   <input value="${esc(c.name)}" oninput="D.categories[${i}].name=this.value;m()">
-   <label class="row" style="margin:0;white-space:nowrap"><input type="checkbox" ${c.adult ? 'checked' : ''} onchange="D.categories[${i}].adult=this.checked;m();R()"> +18</label>
-   <button onclick="delCat(${i})">Borrar</button></div>`).join('');
-  const opts = sel => D.categories.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}${c.adult ? ' (+18)' : ''}</option>`).join('');
-  $('ser').innerHTML = D.series.map((s, i) => `<details ${i === open ? 'open' : ''} ontoggle="if(this.open)open=${i}">
-   <summary>${esc(s.title || '(sin título)')}</summary>
-   <label>Título</label><input value="${esc(s.title)}" oninput="D.series[${i}].title=this.value;m()">
-   <label>Portada (enlace de imagen)</label><input value="${esc(s.cover)}" oninput="D.series[${i}].cover=this.value;m()">
-   <label>Descripción</label><input value="${esc(s.desc)}" oninput="D.series[${i}].desc=this.value;m()">
-   <label>Categoría</label><select onchange="D.series[${i}].category=this.value;m()">${opts(s.category)}</select>
-   ${s.chapters.map((c, k) => `<div class="ch">
-     <label>Título del capítulo o volumen</label><input value="${esc(c.title)}" oninput="D.series[${i}].chapters[${k}].title=this.value;m()">
-     <label>Enlaces de las imágenes (uno por línea, en orden) · ${c.pages.length} páginas</label>
-     <textarea oninput="D.series[${i}].chapters[${k}].pages=this.value.split('\\n').map(x=>x.trim()).filter(Boolean);m()">${esc(c.pages.join('\n'))}</textarea>
-     <div class="row"><button onclick="gen(${i},${k})">Generar por patrón</button>
-     <button onclick="mov(${i},${k},-1)">↑</button><button onclick="mov(${i},${k},1)">↓</button>
-     <button onclick="delCh(${i},${k})">Borrar capítulo</button></div></div>`).join('')}
-   <div class="row" style="margin-top:12px"><button onclick="addCh(${i})">+ Capítulo</button><button onclick="delSer(${i})">Borrar serie</button></div>
-  </details>`).join('');
+  rC(); rF(); rL(); rN();
 }
 
-function addCat() { D.categories.push({ id: uid(), name: 'Nueva categoría', adult: false }); m(); R(); }
-function delCat(i) {
-  const c = D.categories[i];
-  if (D.series.some(s => s.category === c.id)) return alert('Hay series en esta categoría. Muévelas o bórralas primero.');
-  if (confirm('¿Borrar la categoría?')) { D.categories.splice(i, 1); m(); R(); }
+function rC() {
+  $('cats').innerHTML = D.categories.map((c, i) => `<div class="row" style="flex-wrap:nowrap">
+   <input value="${esc(c.name)}" oninput="P.catName(${i},this.value)">
+   <label class="row" style="margin:0;white-space:nowrap"><input type="checkbox" ${c.adult ? 'checked' : ''} onchange="P.catAdult(${i},this.checked)"> +18</label>
+   <button onclick="P.delCat(${i})">Borrar</button></div>`).join('') || '<p class="tag">Aún no hay categorías.</p>';
 }
-function addSer() {
-  if (!D.categories.length) return alert('Crea una categoría primero.');
-  D.series.push({ id: uid(), title: 'Nueva serie', cover: '', desc: '', category: D.categories[0].id, chapters: [] });
-  open = D.series.length - 1; m(); R();
+
+function rF() {
+  $('sf').innerHTML = [['', 'Todas'], ...D.categories.map(c => [c.id, c.name + (c.adult ? ' (+18)' : '')])]
+    .map(([id, l]) => `<button class="${fcat === id ? 'on' : ''}" onclick="P.cat('${id}')">${esc(l)}</button>`).join('');
 }
-function delSer(i) { if (confirm('¿Borrar la serie completa?')) { D.series.splice(i, 1); open = -1; m(); R(); } }
-function addCh(i) { const n = D.series[i].chapters.length + 1; D.series[i].chapters.push({ id: uid(), title: 'Capítulo ' + n, pages: [] }); open = i; m(); R(); }
-function delCh(i, k) { if (confirm('¿Borrar el capítulo?')) { D.series[i].chapters.splice(k, 1); open = i; m(); R(); } }
-function mov(i, k, d) {
-  const a = D.series[i].chapters, j = k + d; if (j < 0 || j >= a.length) return;
-  [a[k], a[j]] = [a[j], a[k]]; open = i; m(); R();
+
+function rL() {
+  const q = norm(fq);
+  const l = D.series.filter(s => (!fcat || s.category === fcat) && norm(s.title).includes(q))
+    .sort((a, b) => a.title.localeCompare(b.title, 'es'));
+  $('sl').innerHTML = l.length ? l.map(s => `<div class="it"><div class="hd">
+    <b id="lt-${s.id}">${esc(s.title || '(sin título)')}</b>
+    <span class="tag">${esc(catLabel(s.category))} · ${s.chapters.length} cap.</span>
+    <button onclick="P.edit('${s.id}')">${openId === s.id ? 'Cerrar' : 'Editar'}</button></div>
+    ${openId === s.id ? form(s.id, `<button onclick="P.delSer('${s.id}')">Borrar serie</button>`) : ''}</div>`).join('')
+    : '<p class="tag">No hay series con ese filtro.</p>';
 }
-function gen(i, k) {
+
+function rN() {
+  if (!D.categories.length) { $('nf').innerHTML = '<p class="tag">Primero crea una categoría en la pestaña Categorías.</p>'; return; }
+  if (!N) N = newPost();
+  if (!D.categories.some(c => c.id === N.category)) N.category = D.categories[0].id;
+  $('nf').innerHTML = form('new', `<button class="p" onclick="P.publish()">Publicar y guardar</button><button onclick="P.clear()">Descartar borrador</button>`);
+}
+
+function form(k, extra) {
+  const s = getS(k);
+  return `<label>Título</label><input value="${esc(s.title)}" oninput="P.set('${k}','title',this.value)">
+  <label>Portada (enlace de imagen)</label><input value="${esc(s.cover)}" oninput="P.set('${k}','cover',this.value)">
+  <label>Descripción</label><input value="${esc(s.desc)}" oninput="P.set('${k}','desc',this.value)">
+  <label>Categoría</label><select onchange="P.set('${k}','category',this.value)">${D.categories.map(c => `<option value="${c.id}" ${c.id === s.category ? 'selected' : ''}>${esc(c.name)}${c.adult ? ' (+18)' : ''}</option>`).join('')}</select>
+  ${s.chapters.map((c, i) => `<div class="ch">
+   <label>Título del capítulo o volumen</label><input value="${esc(c.title)}" oninput="P.chT('${k}',${i},this.value)">
+   <label>Enlaces de las imágenes (uno por línea, en orden) — ${c.pages.length} páginas</label>
+   <textarea oninput="P.pages('${k}',${i},this.value)">${esc(c.pages.join('\n'))}</textarea>
+   <div class="row"><button onclick="P.gen('${k}',${i})">Generar por patrón</button>
+    <button onclick="P.mov('${k}',${i},-1)">↑</button><button onclick="P.mov('${k}',${i},1)">↓</button>
+    <button onclick="P.delCh('${k}',${i})">Borrar capítulo</button></div></div>`).join('')}
+  <div class="row" style="margin-top:12px"><button onclick="P.addCh('${k}')">+ Capítulo</button>${extra}</div>`;
+}
+
+/* ---------- Acciones ---------- */
+P.tab = t => { tab = t; R(); };
+P.q = v => { fq = v; rL(); };
+P.cat = id => { fcat = id; rF(); rL(); };
+P.edit = id => { openId = openId === id ? '' : id; rL(); };
+P.title = v => { D.settings.title = v; m(); };
+P.adult = v => { D.settings.adultEnabled = v; m(); };
+
+P.set = (k, f, v) => {
+  const s = getS(k); s[f] = v; touch(s, k);
+  if (f === 'title') { const e = $('lt-' + s.id); if (e) e.textContent = v || '(sin título)'; }
+};
+P.chT = (k, i, v) => { const s = getS(k); s.chapters[i].title = v; touch(s, k); };
+P.pages = (k, i, v) => { const s = getS(k); s.chapters[i].pages = v.split('\n').map(x => x.trim()).filter(Boolean); touch(s, k); };
+P.addCh = k => { const s = getS(k); s.chapters.push({ id: uid(), title: 'Capítulo ' + (s.chapters.length + 1), pages: [] }); touch(s, k); rr(k); };
+P.delCh = (k, i) => { if (confirm('¿Borrar el capítulo?')) { const s = getS(k); s.chapters.splice(i, 1); touch(s, k); rr(k); } };
+P.mov = (k, i, d) => {
+  const s = getS(k), a = s.chapters, j = i + d; if (j < 0 || j >= a.length) return;
+  [a[i], a[j]] = [a[j], a[i]]; touch(s, k); rr(k);
+};
+P.gen = (k, i) => {
   const p = prompt('Enlace con {n} donde cambia el número. Usa {nn} para 01,02… o {nnn} para 001,002…\nEjemplo: https://sitio.com/manga/cap1/{nn}.jpg');
   if (!p) return;
   const a = +prompt('Primera página (número):', '1'), b = +prompt('Última página (número):', '20');
   if (!(b >= a)) return;
   const out = [];
   for (let n = a; n <= b; n++) out.push(p.replace(/\{(n+)\}/, (_, x) => String(n).padStart(x.length, '0')));
-  D.series[i].chapters[k].pages = out; open = i; m(); R();
-}
+  const s = getS(k); s.chapters[i].pages = out; touch(s, k); rr(k);
+};
+P.delSer = id => { if (confirm('¿Borrar la serie completa?')) { D.series = D.series.filter(s => s.id !== id); openId = ''; m(); rL(); } };
+
+P.publish = () => {
+  if (!N.title.trim()) return alert('Escribe un título.');
+  if (!D.categories.some(c => c.id === N.category)) return alert('Elige una categoría.');
+  const t = N.title; N.added = N.updated = Date.now(); D.series.push(N);
+  N = newPost(); fcat = ''; fq = ''; $('sq').value = ''; m(); R(); guardar('«' + t + '» publicado.');
+};
+P.clear = () => { if (confirm('¿Descartar el borrador?')) { N = newPost(); rN(); } };
+
+P.addCat = () => { D.categories.push({ id: uid(), name: 'Nueva categoría', adult: false }); m(); R(); };
+P.catName = (i, v) => { D.categories[i].name = v; m(); rF(); };
+P.catAdult = (i, v) => { D.categories[i].adult = v; m(); rC(); rF(); rL(); };
+P.delCat = i => {
+  const c = D.categories[i];
+  if (D.series.some(s => s.category === c.id)) return alert('Hay series en esta categoría. Muévelas o bórralas primero.');
+  if (confirm('¿Borrar la categoría?')) { D.categories.splice(i, 1); if (fcat === c.id) fcat = ''; m(); R(); }
+};
 
 iniciar();
 </script>

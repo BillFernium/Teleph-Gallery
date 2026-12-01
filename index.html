@@ -49,6 +49,7 @@ function go(v) { stack.push(view); view = v; render(); }
 function back() { if (stack.length) { view = stack.pop(); render(); } }
 function ask(msg, ok) { tg && tg.showConfirm ? tg.showConfirm(msg, y => y && ok()) : confirm(msg) && ok(); }
 const ser = () => D.series.find(s => s.id === view.s);
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const isAdult = s => (D.categories.find(c => c.id === s.category) || {}).adult;
 
 function render() {
@@ -64,12 +65,15 @@ function home() {
    ${D.settings.adultEnabled ? `<button class="${A ? 'on' : ''}" data-a="1">+18</button>` : ''}
   </div>
   <input id="q" placeholder="Buscar…" value="${esc(view.q)}">
-  <div class="row"><button class="${view.cat ? '' : 'on'}" data-c="">Todo</button>
+  <div class="row"><button class="${view.cat ? '' : 'on'}" data-c="">Todo</button><button class="${view.cat === '__new' ? 'on' : ''}" data-c="__new">Recién añadidos</button>
    ${cats.map(c => `<button class="${view.cat === c.id ? 'on' : ''}" data-c="${c.id}">${esc(c.name)}</button>`).join('')}</div>
   <div class="grid" id="g"></div></div>`;
   const grid = () => {
-    const q = view.q.toLowerCase();
-    const l = D.series.filter(s => !!isAdult(s) === A && (!view.cat || s.category === view.cat) && s.title.toLowerCase().includes(q));
+    const q = norm(view.q), rec = view.cat === '__new';
+    let l = D.series.filter(s => !!isAdult(s) === A && (rec || !view.cat || s.category === view.cat) && norm(s.title).includes(q));
+    l = rec
+      ? l.map(s => [s, s.updated || s.added || 0, D.series.indexOf(s)]).sort((a, b) => b[1] - a[1] || b[2] - a[2]).slice(0, 20).map(x => x[0])
+      : l.sort((a, b) => a.title.localeCompare(b.title, 'es'));
     document.getElementById('g').innerHTML = l.length ? l.map(s => `<div class="card" data-s="${s.id}"><img src="${esc(s.cover)}" referrerpolicy="no-referrer" loading="lazy"><b>${esc(s.title)}</b></div>`).join('') : '<p class="m">Aquí aún no hay nada.</p>';
   };
   grid();
