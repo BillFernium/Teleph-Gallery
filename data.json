@@ -1,6 +1,6 @@
 {
  "settings": {
-  "title": "FUNTV",
+  "title": "FUN READER",
   "adultEnabled": true
  },
  "categories": [
@@ -36,24 +36,6 @@
   }
  ],
  "series": [
-  {
-   "id": "s1",
-   "title": "Atila El Grande",
-   "cover": "https://picsum.photos/seed/atila/300/450",
-   "desc": "Ejemplo de serie. Edítala o bórrala desde admin.html",
-   "category": "c1",
-   "chapters": [
-    {
-     "id": "ch1",
-     "title": "Capítulo 1",
-     "pages": [
-      "https://picsum.photos/seed/a1/800/1200",
-      "https://picsum.photos/seed/a2/800/1200",
-      "https://picsum.photos/seed/a3/800/1200"
-     ]
-    }
-   ]
-  },
   {
    "id": "ceb6g2a",
    "title": "Shadow Lady",
