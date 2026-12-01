@@ -27,8 +27,8 @@ input{background:var(--bar);border:1px solid var(--btn);border-radius:8px;paddin
 .hd p{color:var(--mu);margin:6px 0}
 .ch{display:block;width:100%;text-align:left;margin:6px 0;padding:12px}
 .m{color:var(--mu);padding:30px 12px;text-align:center}
-#rd{height:calc(100dvh - 48px);overflow:auto;text-align:center}
-#rd img{width:100%;max-width:900px;display:block;margin:auto;cursor:pointer;min-height:200px}
+#rd{height:calc(100dvh - 48px);overflow:auto;text-align:center;touch-action:pan-x pan-y}
+#rd img{display:block;margin:auto;cursor:pointer;min-height:200px}
 .ar{position:fixed;top:50%;transform:translateY(-50%);width:42px;height:72px;font-size:30px;padding:0;background:#000a;z-index:6}
 .ar.l{left:4px}.ar.r{right:4px}
 </style>
@@ -95,28 +95,40 @@ function series() {
   <div class="hd"><img src="${esc(s.cover)}" referrerpolicy="no-referrer"><div><h2 style="margin:0">${esc(s.title)}</h2><p>${esc(s.desc)}</p></div></div>
   ${s.chapters.length ? s.chapters.map((c, i) => `<button class="ch" data-i="${i}">${esc(c.title)}</button>`).join('') : '<p class="m">Sin capítulos todavía.</p>'}</div>`;
   document.getElementById('bk').onclick = back;
-  app.onclick = e => { const b = e.target.closest('[data-i]'); if (b) go({ t: 'read', s: s.id, c: +b.dataset.i, p: 0 }); };
+  app.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { z = 1; go({ t: 'read', s: s.id, c: +b.dataset.i, p: 0 }); }; };
 }
 
 function read() {
   const s = ser(), c = s.chapters[view.c];
   if (!c.pages.length) { app.innerHTML = '<div class="top"><button id="bk">←</button></div><p class="m">Este capítulo no tiene páginas.</p>'; document.getElementById('bk').onclick = back; return; }
-  app.innerHTML = `<div class="top"><button id="bk">←</button><span>${esc(s.title)} · ${esc(c.title)}</span><span id="n" style="flex:none"></span></div>
+  app.innerHTML = `<div class="top"><button id="bk">←</button><span>${esc(s.title)} · ${esc(c.title)}</span><span id="n" style="flex:none"></span><button id="zo" aria-label="Alejar">−</button><button id="zi" aria-label="Acercar">+</button></div>
   <div id="rd"><img id="im" referrerpolicy="no-referrer" alt="No se pudo cargar esta imagen. Revisa el enlace."></div>
   <button class="ar l" id="pv" aria-label="Anterior">‹</button><button class="ar r" id="nx" aria-label="Siguiente">›</button>`;
   app.onclick = null;
   document.getElementById('bk').onclick = back;
   document.getElementById('pv').onclick = () => step(-1);
   document.getElementById('nx').onclick = () => step(1);
-  document.getElementById('im').onclick = e => step(e.offsetX < e.target.width / 2 ? -1 : 1);
+  document.getElementById('zi').onclick = () => zoom(z + 0.25);
+  document.getElementById('zo').onclick = () => zoom(z - 0.25);
+  document.getElementById('im').onclick = e => { if (z <= 1.01) step(e.offsetX < e.target.width / 2 ? -1 : 1); };
   show();
 }
 function show() {
   const c = ser().chapters[view.c], im = document.getElementById('im');
   im.src = c.pages[view.p];
   document.getElementById('n').textContent = (view.p + 1) + '/' + c.pages.length;
-  document.getElementById('rd').scrollTop = 0;
+  zoom(z); const r = rd(); r.scrollTop = 0; r.scrollLeft = (r.scrollWidth - r.clientWidth) / 2;
   [view.p + 1, view.p - 1].forEach(i => { if (c.pages[i]) { const x = new Image(); x.referrerPolicy = 'no-referrer'; x.src = c.pages[i]; } });
+}
+let z = 1, pinched = false, pd = 0, pz = 1;
+const rd = () => document.getElementById('rd');
+function zoom(nz) {
+  const r = rd(), im = document.getElementById('im'); if (!r || !im) return;
+  const cx = (r.scrollLeft + r.clientWidth / 2) / (r.scrollWidth || 1), cy = (r.scrollTop + r.clientHeight / 2) / (r.scrollHeight || 1);
+  z = Math.min(4, Math.max(0.5, nz));
+  im.style.width = Math.min(r.clientWidth, 900) * z + 'px';
+  r.scrollLeft = cx * r.scrollWidth - r.clientWidth / 2;
+  r.scrollTop = cy * r.scrollHeight - r.clientHeight / 2;
 }
 function step(d) {
   const s = ser(), c = s.chapters[view.c], p = view.p + d;
@@ -127,12 +139,21 @@ function step(d) {
 }
 document.addEventListener('keydown', e => {
   if (view.t !== 'read') return;
-  if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') back();
+  if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') back(); else if (e.key === '+' || e.key === '=') zoom(z + 0.25); else if (e.key === '-') zoom(z - 0.25); else if (e.key === '0') zoom(1);
 });
 let tx = 0, ty = 0;
-document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+document.addEventListener('touchstart', e => {
+  tx = e.touches[0].clientX; ty = e.touches[0].clientY;
+  if (view.t === 'read' && e.touches.length === 2) { pinched = true; pd = dist(e.touches); pz = z; }
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (view.t === 'read' && e.touches.length === 2 && pd) { e.preventDefault(); zoom(pz * dist(e.touches) / pd); }
+}, { passive: false });
 document.addEventListener('touchend', e => {
-  if (view.t !== 'read') return;
+  const done = !e.touches.length, was = pinched;
+  if (done) { pinched = false; pd = 0; }
+  if (view.t !== 'read' || was || z > 1.01 || !done) return;
   const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
 });
