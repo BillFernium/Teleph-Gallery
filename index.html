@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Biblioteca</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#161a2b;--bar:#1e2338;--btn:#2a3050;--tx:#eceff8;--mu:#99a1bf;--ac:#7fd0c4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 Georgia,'Times New Roman',serif}
+button,input{font:inherit;color:inherit}
+button{background:var(--btn);border:0;border-radius:8px;padding:8px 13px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ac)}
+button.on{background:var(--ac);color:#10202a}
+input{background:var(--bar);border:1px solid var(--btn);border-radius:8px;padding:9px 12px;width:100%}
+.top{position:sticky;top:0;z-index:5;background:var(--bar);padding:8px 12px;display:flex;gap:10px;align-items:center;height:48px}
+.top span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.w{padding:12px;max-width:1000px;margin:auto}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:14px}
+.card{cursor:pointer}
+.card img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--btn);display:block}
+.card b{display:block;font-weight:600;font-size:14px;margin-top:5px}
+.hd{display:flex;gap:14px;margin-bottom:14px}
+.hd img{width:110px;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--btn)}
+.hd p{color:var(--mu);margin:6px 0}
+.ch{display:block;width:100%;text-align:left;margin:6px 0;padding:12px}
+.m{color:var(--mu);padding:30px 12px;text-align:center}
+#rd{height:calc(100dvh - 48px);overflow:auto;text-align:center}
+#rd img{width:100%;max-width:900px;display:block;margin:auto;cursor:pointer;min-height:200px}
+.ar{position:fixed;top:50%;transform:translateY(-50%);width:42px;height:72px;font-size:30px;padding:0;background:#000a;z-index:6}
+.ar.l{left:4px}.ar.r{right:4px}
+</style>
+</head>
+<body>
+<div id="app"><p class="m">Cargando…</p></div>
+<script>
+const tg = window.Telegram && Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D, view = { t: 'home', adult: false, cat: '', q: '' }, stack = [];
+
+fetch('data.json?' + Date.now()).then(r => r.json()).then(d => { D = d; render(); })
+  .catch(() => app.innerHTML = '<p class="m">No se pudo cargar data.json</p>');
+
+function go(v) { stack.push(view); view = v; render(); }
+function back() { if (stack.length) { view = stack.pop(); render(); } }
+function ask(msg, ok) { tg && tg.showConfirm ? tg.showConfirm(msg, y => y && ok()) : confirm(msg) && ok(); }
+const ser = () => D.series.find(s => s.id === view.s);
+const isAdult = s => (D.categories.find(c => c.id === s.category) || {}).adult;
+
+function render() {
+  if (tg) { stack.length ? tg.BackButton.show() : tg.BackButton.hide(); tg.BackButton.offClick(back); tg.BackButton.onClick(back); }
+  ({ home, series, read })[view.t]();
+}
+
+function home() {
+  const A = view.adult, cats = D.categories.filter(c => !!c.adult === A);
+  app.innerHTML = `<div class="top"><span><b>${esc(D.settings.title)}</b></span></div><div class="w">
+  <div class="row">
+   <button class="${A ? '' : 'on'}" data-a="0">Biblioteca</button>
+   ${D.settings.adultEnabled ? `<button class="${A ? 'on' : ''}" data-a="1">+18</button>` : ''}
+  </div>
+  <input id="q" placeholder="Buscar…" value="${esc(view.q)}">
+  <div class="row"><button class="${view.cat ? '' : 'on'}" data-c="">Todo</button>
+   ${cats.map(c => `<button class="${view.cat === c.id ? 'on' : ''}" data-c="${c.id}">${esc(c.name)}</button>`).join('')}</div>
+  <div class="grid" id="g"></div></div>`;
+  const grid = () => {
+    const q = view.q.toLowerCase();
+    const l = D.series.filter(s => !!isAdult(s) === A && (!view.cat || s.category === view.cat) && s.title.toLowerCase().includes(q));
+    document.getElementById('g').innerHTML = l.length ? l.map(s => `<div class="card" data-s="${s.id}"><img src="${esc(s.cover)}" referrerpolicy="no-referrer" loading="lazy"><b>${esc(s.title)}</b></div>`).join('') : '<p class="m">Aquí aún no hay nada.</p>';
+  };
+  grid();
+  document.getElementById('q').oninput = e => { view.q = e.target.value; grid(); };
+  app.onclick = e => {
+    const a = e.target.closest('[data-a]'), c = e.target.closest('[data-c]'), s = e.target.closest('[data-s]');
+    if (a) {
+      const want = a.dataset.a === '1';
+      if (want && !localStorage.ok18) return ask('Esta sección es solo para mayores de 18 años. ¿Eres mayor de edad?', () => { localStorage.ok18 = 1; view.adult = true; view.cat = ''; render(); });
+      view.adult = want; view.cat = ''; render();
+    } else if (c) { view.cat = c.dataset.c; render(); }
+    else if (s) go({ t: 'series', s: s.dataset.s, adult: A });
+  };
+}
+
+function series() {
+  const s = ser();
+  app.innerHTML = `<div class="top"><button id="bk">←</button><span>${esc(s.title)}</span></div><div class="w">
+  <div class="hd"><img src="${esc(s.cover)}" referrerpolicy="no-referrer"><div><h2 style="margin:0">${esc(s.title)}</h2><p>${esc(s.desc)}</p></div></div>
+  ${s.chapters.length ? s.chapters.map((c, i) => `<button class="ch" data-i="${i}">${esc(c.title)}</button>`).join('') : '<p class="m">Sin capítulos todavía.</p>'}</div>`;
+  document.getElementById('bk').onclick = back;
+  app.onclick = e => { const b = e.target.closest('[data-i]'); if (b) go({ t: 'read', s: s.id, c: +b.dataset.i, p: 0 }); };
+}
+
+function read() {
+  const s = ser(), c = s.chapters[view.c];
+  if (!c.pages.length) { app.innerHTML = '<div class="top"><button id="bk">←</button></div><p class="m">Este capítulo no tiene páginas.</p>'; document.getElementById('bk').onclick = back; return; }
+  app.innerHTML = `<div class="top"><button id="bk">←</button><span>${esc(s.title)} · ${esc(c.title)}</span><span id="n" style="flex:none"></span></div>
+  <div id="rd"><img id="im" referrerpolicy="no-referrer" alt="No se pudo cargar esta imagen. Revisa el enlace."></div>
+  <button class="ar l" id="pv" aria-label="Anterior">‹</button><button class="ar r" id="nx" aria-label="Siguiente">›</button>`;
+  app.onclick = null;
+  document.getElementById('bk').onclick = back;
+  document.getElementById('pv').onclick = () => step(-1);
+  document.getElementById('nx').onclick = () => step(1);
+  document.getElementById('im').onclick = e => step(e.offsetX < e.target.width / 2 ? -1 : 1);
+  show();
+}
+function show() {
+  const c = ser().chapters[view.c], im = document.getElementById('im');
+  im.src = c.pages[view.p];
+  document.getElementById('n').textContent = (view.p + 1) + '/' + c.pages.length;
+  document.getElementById('rd').scrollTop = 0;
+  [view.p + 1, view.p - 1].forEach(i => { if (c.pages[i]) { const x = new Image(); x.referrerPolicy = 'no-referrer'; x.src = c.pages[i]; } });
+}
+function step(d) {
+  const s = ser(), c = s.chapters[view.c], p = view.p + d;
+  if (p >= 0 && p < c.pages.length) { view.p = p; return show(); }
+  const nc = s.chapters[view.c + d];
+  if (!nc) return d > 0 ? back() : 0;
+  view.c += d; view.p = d > 0 ? 0 : nc.pages.length - 1; render();
+}
+document.addEventListener('keydown', e => {
+  if (view.t !== 'read') return;
+  if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') back();
+});
+let tx = 0, ty = 0;
+document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+document.addEventListener('touchend', e => {
+  if (view.t !== 'read') return;
+  const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+});
+</script>
+</body>
+</html>
