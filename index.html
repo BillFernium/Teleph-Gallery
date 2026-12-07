@@ -36,7 +36,7 @@ input{background:var(--bar);border:1px solid var(--btn);border-radius:8px;paddin
 #gp[hidden]{display:none}
 #gp label{display:block;color:var(--mu);font-size:13px;margin-bottom:6px}
 .gr{display:flex;gap:8px;align-items:center}
-.gr input{width:90px;text-align:center}
+.gr{justify-content:center}.gr input{width:76px;text-align:center}.gr button{padding:10px 12px}
 #gs{width:100%;padding:0;margin:12px 0 0;accent-color:var(--ac);border:0;background:none}
 .zm{position:fixed;right:8px;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px;z-index:6}
 .zm button{width:46px;height:46px;font-size:26px;padding:0;background:#000b;border:1px solid #fff3}
@@ -76,7 +76,7 @@ function home() {
   <input id="q" placeholder="Buscar…" value="${esc(view.q)}">
   <div class="row"><button class="${view.cat ? '' : 'on'}" data-c="">Todo</button><button class="${view.cat === '__new' ? 'on' : ''}" data-c="__new">Recién añadidos</button>
    ${cats.map(c => `<button class="${view.cat === c.id ? 'on' : ''}" data-c="${c.id}">${esc(c.name)}</button>`).join('')}</div>
-  <div class="grid" id="g"></div></div>`;
+  <div class="grid" id="g"></div><p class="m" style="font-size:12px;padding:20px 0 0">v7</p></div>`;
   const grid = () => {
     const q = norm(view.q), rec = view.cat === '__new';
     let l = D.series.filter(s => !!isAdult(s) === A && (rec || !view.cat || s.category === view.cat) && norm(s.title).includes(q));
@@ -102,16 +102,27 @@ function series() {
   const s = ser();
   app.innerHTML = `<div class="top"><button id="bk">←</button><span>${esc(s.title)}</span></div><div class="w">
   <div class="hd"><img src="${esc(s.cover)}" referrerpolicy="no-referrer"><div><h2 style="margin:0">${esc(s.title)}</h2><p>${esc(s.desc)}</p></div></div>
+  <div id="cont"></div>
   ${s.chapters.length ? s.chapters.map((c, i) => `<button class="ch" data-i="${i}">${esc(c.title)}</button>`).join('') : '<p class="m">Sin capítulos todavía.</p>'}</div>`;
   document.getElementById('bk').onclick = back;
-  app.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { z = 1; go({ t: 'read', s: s.id, c: +b.dataset.i, p: 0 }); }; };
+  loadProg(s.id, pr => {
+    const box = document.getElementById('cont');
+    if (!pr || !box || view.t !== 'series' || view.s !== s.id) return;
+    const i = s.chapters.findIndex(c => c.id === pr.c); if (i < 0) return;
+    const p = Math.min(pr.p, Math.max(0, s.chapters[i].pages.length - 1));
+    box.innerHTML = `<button class="ch on" data-k="${i}|${p}">▶ Continuar: ${esc(s.chapters[i].title)} · página ${p + 1}</button>`;
+  });
+  app.onclick = e => {
+    const k = e.target.closest('[data-k]');
+    if (k) { const [i, p] = k.dataset.k.split('|'); z = 1; return go({ t: 'read', s: s.id, c: +i, p: +p }); }
+    const b = e.target.closest('[data-i]'); if (b) { z = 1; go({ t: 'read', s: s.id, c: +b.dataset.i, p: 0 }); }; };
 }
 
 function read() {
   const s = ser(), c = s.chapters[view.c];
   if (!c.pages.length) { app.innerHTML = '<div class="top"><button id="bk">←</button></div><p class="m">Este capítulo no tiene páginas.</p>'; document.getElementById('bk').onclick = back; return; }
   app.innerHTML = `<div class="top"><button id="bk">←</button><span>${esc(s.title)} · ${esc(c.title)}</span><button id="n" aria-label="Ir a una página" style="flex:none"></button></div>
-  <div id="gp" hidden><label>Ir a la página</label><div class="gr"><input id="gi" type="number" inputmode="numeric" min="1"><span id="gt"></span><button id="gg" class="on">Ir</button></div><input id="gs" type="range" min="1"></div>
+  <div id="gp" hidden><label>Ir a la página</label><div class="gr"><button id="g1">−10</button><button id="g2">−1</button><input id="gi" type="number" inputmode="numeric" min="1"><button id="g3">+1</button><button id="g4">+10</button></div><input id="gs" type="range" min="1"><div class="gr" style="margin-top:12px"><span id="gt" style="flex:1;color:var(--mu)"></span><button id="gg" class="on">Ir a esa página</button></div></div>
   <div id="rd"><img id="im" referrerpolicy="no-referrer" alt="No se pudo cargar esta imagen. Revisa el enlace."></div>
   <div class="zm"><button id="zi" aria-label="Acercar">+</button><button id="zo" aria-label="Alejar">−</button></div>
   <button class="ar l" id="pv" aria-label="Anterior">‹</button><button class="ar r" id="nx" aria-label="Siguiente">›</button>`;
@@ -122,18 +133,40 @@ function read() {
   document.getElementById('zi').onclick = () => zoom(z + 0.25);
   document.getElementById('zo').onclick = () => zoom(z - 0.25);
   const gp = document.getElementById('gp'), gi = document.getElementById('gi'), gs = document.getElementById('gs'), total = c.pages.length;
-  gi.max = gs.max = total; document.getElementById('gt').textContent = '/ ' + total;
+  gi.max = gs.max = total; document.getElementById('gt').textContent = 'de ' + total + ' páginas';
   const jump = v => { const n = Math.round(+v); if (!n) return; view.p = Math.min(total, Math.max(1, n)) - 1; gp.hidden = true; show(); };
   document.getElementById('n').onclick = () => { gp.hidden = !gp.hidden; syncGp(); };
   document.getElementById('gg').onclick = () => jump(gi.value);
   gi.onkeydown = e => { if (e.key === 'Enter') jump(gi.value); };
   gi.oninput = () => { gs.value = gi.value; };
   gs.oninput = () => { gi.value = gs.value; };
+  const bump = d => { gi.value = gs.value = Math.min(total, Math.max(1, (Math.round(+gi.value) || view.p + 1) + d)); };
+  [['g1', -10], ['g2', -1], ['g3', 1], ['g4', 10]].forEach(([id, d]) => document.getElementById(id).onclick = () => bump(d));
   document.getElementById('im').onclick = e => {
     if (!gp.hidden) { gp.hidden = true; return; }
     if (z <= 1.01) step(e.offsetX < e.target.width / 2 ? -1 : 1);
   };
   show();
+}
+const cloud = tg && tg.isVersionAtLeast && tg.isVersionAtLeast('6.9') && tg.CloudStorage;
+const pk = id => 'p_' + String(id).replace(/[^\w-]/g, '_');
+const parseP = v => { if (!v) return null; const a = String(v).split('|'); return { c: a[0], p: +a[1] || 0, t: +a[2] || 0 }; };
+let pt;
+function saveProg(sid, cid, p) {
+  const v = cid + '|' + p + '|' + Date.now();
+  try { localStorage.setItem(pk(sid), v); } catch (e) {}
+  clearTimeout(pt);
+  pt = setTimeout(() => { try { cloud && cloud.setItem(pk(sid), v); } catch (e) {} }, 400);
+}
+function loadProg(sid, cb) {
+  let done = false, local = null;
+  try { local = localStorage.getItem(pk(sid)); } catch (e) {}
+  const fin = v => { if (!done) { done = true; cb(parseP(v)); } };
+  if (!cloud) return fin(local);
+  try {
+    cloud.getItem(pk(sid), (err, v) => { const a = parseP(v), b = parseP(local); fin(a && (!b || a.t >= b.t) ? v : local); });
+    setTimeout(() => fin(local), 1500);
+  } catch (e) { fin(local); }
 }
 function syncGp() { const gi = document.getElementById('gi'); if (gi) gi.value = document.getElementById('gs').value = view.p + 1; }
 function show() {
@@ -141,6 +174,7 @@ function show() {
   im.src = c.pages[view.p];
   document.getElementById('n').textContent = (view.p + 1) + '/' + c.pages.length + ' ▾';
   syncGp();
+  saveProg(view.s, c.id, view.p);
   zoom(z); const r = rd(); r.scrollTop = 0; r.scrollLeft = (r.scrollWidth - r.clientWidth) / 2;
   [view.p + 1, view.p - 1].forEach(i => { if (c.pages[i]) { const x = new Image(); x.referrerPolicy = 'no-referrer'; x.src = c.pages[i]; } });
 }
