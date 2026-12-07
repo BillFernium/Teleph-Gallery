@@ -31,6 +31,13 @@ input{background:var(--bar);border:1px solid var(--btn);border-radius:8px;paddin
 #rd img{display:block;margin:auto;cursor:pointer;min-height:200px}
 .ar{position:fixed;top:50%;transform:translateY(-50%);width:42px;height:72px;font-size:30px;padding:0;background:#000a;z-index:6}
 .ar.l{left:4px}.ar.r{right:4px}
+#n{padding:6px 10px;white-space:nowrap}
+#gp{position:fixed;top:54px;left:8px;right:8px;max-width:420px;margin:auto;background:var(--bar);border:1px solid var(--btn);border-radius:10px;padding:12px;z-index:7;box-shadow:0 8px 24px #0008}
+#gp[hidden]{display:none}
+#gp label{display:block;color:var(--mu);font-size:13px;margin-bottom:6px}
+.gr{display:flex;gap:8px;align-items:center}
+.gr input{width:90px;text-align:center}
+#gs{width:100%;padding:0;margin:12px 0 0;accent-color:var(--ac);border:0;background:none}
 .zm{position:fixed;right:8px;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px;z-index:6}
 .zm button{width:46px;height:46px;font-size:26px;padding:0;background:#000b;border:1px solid #fff3}
 </style>
@@ -103,7 +110,8 @@ function series() {
 function read() {
   const s = ser(), c = s.chapters[view.c];
   if (!c.pages.length) { app.innerHTML = '<div class="top"><button id="bk">←</button></div><p class="m">Este capítulo no tiene páginas.</p>'; document.getElementById('bk').onclick = back; return; }
-  app.innerHTML = `<div class="top"><button id="bk">←</button><span>${esc(s.title)} · ${esc(c.title)}</span><span id="n" style="flex:none"></span></div>
+  app.innerHTML = `<div class="top"><button id="bk">←</button><span>${esc(s.title)} · ${esc(c.title)}</span><button id="n" aria-label="Ir a una página" style="flex:none"></button></div>
+  <div id="gp" hidden><label>Ir a la página</label><div class="gr"><input id="gi" type="number" inputmode="numeric" min="1"><span id="gt"></span><button id="gg" class="on">Ir</button></div><input id="gs" type="range" min="1"></div>
   <div id="rd"><img id="im" referrerpolicy="no-referrer" alt="No se pudo cargar esta imagen. Revisa el enlace."></div>
   <div class="zm"><button id="zi" aria-label="Acercar">+</button><button id="zo" aria-label="Alejar">−</button></div>
   <button class="ar l" id="pv" aria-label="Anterior">‹</button><button class="ar r" id="nx" aria-label="Siguiente">›</button>`;
@@ -113,13 +121,26 @@ function read() {
   document.getElementById('nx').onclick = () => step(1);
   document.getElementById('zi').onclick = () => zoom(z + 0.25);
   document.getElementById('zo').onclick = () => zoom(z - 0.25);
-  document.getElementById('im').onclick = e => { if (z <= 1.01) step(e.offsetX < e.target.width / 2 ? -1 : 1); };
+  const gp = document.getElementById('gp'), gi = document.getElementById('gi'), gs = document.getElementById('gs'), total = c.pages.length;
+  gi.max = gs.max = total; document.getElementById('gt').textContent = '/ ' + total;
+  const jump = v => { const n = Math.round(+v); if (!n) return; view.p = Math.min(total, Math.max(1, n)) - 1; gp.hidden = true; show(); };
+  document.getElementById('n').onclick = () => { gp.hidden = !gp.hidden; syncGp(); };
+  document.getElementById('gg').onclick = () => jump(gi.value);
+  gi.onkeydown = e => { if (e.key === 'Enter') jump(gi.value); };
+  gi.oninput = () => { gs.value = gi.value; };
+  gs.oninput = () => { gi.value = gs.value; };
+  document.getElementById('im').onclick = e => {
+    if (!gp.hidden) { gp.hidden = true; return; }
+    if (z <= 1.01) step(e.offsetX < e.target.width / 2 ? -1 : 1);
+  };
   show();
 }
+function syncGp() { const gi = document.getElementById('gi'); if (gi) gi.value = document.getElementById('gs').value = view.p + 1; }
 function show() {
   const c = ser().chapters[view.c], im = document.getElementById('im');
   im.src = c.pages[view.p];
-  document.getElementById('n').textContent = (view.p + 1) + '/' + c.pages.length;
+  document.getElementById('n').textContent = (view.p + 1) + '/' + c.pages.length + ' ▾';
+  syncGp();
   zoom(z); const r = rd(); r.scrollTop = 0; r.scrollLeft = (r.scrollWidth - r.clientWidth) / 2;
   [view.p + 1, view.p - 1].forEach(i => { if (c.pages[i]) { const x = new Image(); x.referrerPolicy = 'no-referrer'; x.src = c.pages[i]; } });
 }
@@ -141,13 +162,13 @@ function step(d) {
   view.c += d; view.p = d > 0 ? 0 : nc.pages.length - 1; render();
 }
 document.addEventListener('keydown', e => {
-  if (view.t !== 'read') return;
+  if (view.t !== 'read' || e.target.tagName === 'INPUT') return;
   if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'Escape') back(); else if (e.key === '+' || e.key === '=') zoom(z + 0.25); else if (e.key === '-') zoom(z - 0.25); else if (e.key === '0') zoom(1);
 });
-let tx = 0, ty = 0;
-document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+let tx = 0, ty = 0, sw = true;
+document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; sw = !e.target.closest('#gp'); }, { passive: true });
 document.addEventListener('touchend', e => {
-  if (view.t !== 'read' || z > 1.01 || e.touches.length) return;
+  if (view.t !== 'read' || z > 1.01 || e.touches.length || !sw) return;
   const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
 });
